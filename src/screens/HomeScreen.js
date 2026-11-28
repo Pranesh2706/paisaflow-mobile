@@ -1,7 +1,6 @@
-// PaisaFlow Home: clean, premium, only what matters.
-// 1. Greeting  2. Balance  3. Quick actions  4. One AI tip  5. This month + recent
+// PaisaFlow Home (premium): greeting, emerald balance card, quick actions,
+// AI insight, monthly budget, this month's split, recent transactions.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import SyncBanner from "../components/SyncBanner";
 import {
   ActivityIndicator,
   Animated,
@@ -11,14 +10,8 @@ import {
   Text,
   View,
 } from "react-native";
-import Svg, {
-  Defs,
-  LinearGradient,
-  RadialGradient,
-  Rect,
-  Stop,
-  Circle,
-} from "react-native-svg";
+import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import ArrowDownLeft from "lucide-react-native/icons/arrow-down-left";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
 import Bell from "lucide-react-native/icons/bell";
@@ -31,36 +24,32 @@ import CalendarClock from "lucide-react-native/icons/calendar-clock";
 import TriangleExclamationPoint from "lucide-react-native/icons/triangle-exclamation-point";
 import Eye from "lucide-react-native/icons/eye";
 import EyeOff from "lucide-react-native/icons/eye-off";
+import Crown from "lucide-react-native/icons/crown";
+import SyncBanner from "../components/SyncBanner";
 import { useAuth } from "../context/AuthContext";
 import { useFinance } from "../context/FinanceContext";
-import { Screen, Sheet } from "../components/ui";
+import {
+  Screen,
+  Sheet,
+  Progress,
+  PressableScale,
+  haptic,
+} from "../components/ui";
 import TransactionRow from "../components/TransactionRow";
 import { Donut } from "../components/Charts";
-import { totals, byCategory, budgetAlerts } from "../lib/stats";
+import { totals, byCategory, budgetAlerts, spentFor } from "../lib/stats";
 import { currentMonth, monthName, daysUntil } from "../lib/format";
 import { ai } from "../lib/api";
+import { colors, gradients, radius, shadows } from "../theme";
 
-// Premium Dark palette (kept here so this screen looks the same with any theme.js).
-const P = {
-  text: "#eef2f7",
-  soft: "#c3ccd8",
-  muted: "#8a96a6",
-  glass: "rgba(255,255,255,0.045)",
-  line: "rgba(255,255,255,0.08)",
-  green: "#10b981",
-  mint: "#6ee7b7",
-  red: "#fb9a9a",
-  amber: "#fbbf24",
-  purple: "#c4c0ff",
-};
-
-const fallback = [
-  "#10b981",
-  "#818cf8",
-  "#f59e0b",
-  "#f472b6",
+const native = Platform.OS !== "web";
+const FALLBACK = [
+  "#2fd39a",
+  "#d9b56c",
+  "#8b86f0",
+  "#f0b45c",
   "#60a5fa",
-  "#a78bfa",
+  "#f472b6",
 ];
 
 const greeting = () => {
@@ -68,16 +57,58 @@ const greeting = () => {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
 
-// Soft green glow at the top of the screen.
+const initials = (name = "") =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("") || "PF";
+
+const daysLeftInMonth = () => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate();
+};
+
+// Splits "₹48,250" into the symbol and the number so the symbol can be smaller.
+function splitMoney(str) {
+  const m = /^(-?)([^\d-]*)(.*)$/.exec(String(str));
+  return m
+    ? { sign: m[1], symbol: m[2].trim(), digits: m[3] }
+    : { sign: "", symbol: "", digits: str };
+}
+
+// Counts a number up from its previous value (0 on first load).
+function useCountUp(target, duration = 700) {
+  const [value, setValue] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const start = from.current;
+    const t0 = Date.now();
+    let raf;
+    const step = () => {
+      const p = Math.min(1, (Date.now() - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setValue(start + (target - start) * eased);
+      if (p < 1) raf = requestAnimationFrame(step);
+      else from.current = target;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+  return value;
+}
+
+// Soft emerald glow behind the top of the screen.
 function TopGlow() {
   return (
     <View pointerEvents="none" style={styles.glow}>
       <Svg width="100%" height="100%">
         <Defs>
-          <RadialGradient id="homeGlow" cx="80%" cy="0%" r="80%">
-            <Stop offset="0" stopColor="#10b981" stopOpacity="0.28" />
-            <Stop offset="0.5" stopColor="#0f3d32" stopOpacity="0.12" />
-            <Stop offset="1" stopColor="#07090d" stopOpacity="0" />
+          <RadialGradient id="homeGlow" cx="85%" cy="0%" r="75%">
+            <Stop offset="0" stopColor={colors.green} stopOpacity="0.20" />
+            <Stop offset="0.55" stopColor="#0f3d32" stopOpacity="0.08" />
+            <Stop offset="1" stopColor={colors.bg} stopOpacity="0" />
           </RadialGradient>
         </Defs>
         <Rect width="100%" height="100%" fill="url(#homeGlow)" />
@@ -86,48 +117,26 @@ function TopGlow() {
   );
 }
 
-// Glassy green gradient inside the balance card.
-function BalanceBackground() {
-  return (
-    <Svg
-      style={StyleSheet.absoluteFill}
-      viewBox="0 0 300 200"
-      preserveAspectRatio="none"
-    >
-      <Defs>
-        <LinearGradient id="homeBal" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor="#34d399" stopOpacity="0.42" />
-          <Stop offset="0.55" stopColor="#10b981" stopOpacity="0.14" />
-          <Stop offset="1" stopColor="#10b981" stopOpacity="0.04" />
-        </LinearGradient>
-      </Defs>
-      <Rect width="300" height="200" fill="url(#homeBal)" />
-      <Circle cx="280" cy="10" r="80" fill="#6ee7b7" opacity="0.06" />
-      <Circle cx="280" cy="10" r="48" fill="#6ee7b7" opacity="0.06" />
-    </Svg>
-  );
-}
-
 function FadeIn({ delay = 0, children }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(v, {
       toValue: 1,
-      duration: 420,
+      duration: 450,
       delay,
-      useNativeDriver: Platform.OS !== "web",
+      useNativeDriver: native,
     }).start();
   }, [v, delay]);
   return (
     <Animated.View
       style={{
-        gap: 18,
+        gap: 16,
         opacity: v,
         transform: [
           {
             translateY: v.interpolate({
               inputRange: [0, 1],
-              outputRange: [16, 0],
+              outputRange: [18, 0],
             }),
           },
         ],
@@ -138,7 +147,29 @@ function FadeIn({ delay = 0, children }) {
   );
 }
 
-// One AI tip at a time; tap to see the next one.
+// Card header row: title + optional link.
+function CardHead({ title, link, onLink }) {
+  return (
+    <View style={styles.cardHead}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {link ? (
+        <Pressable
+          hitSlop={10}
+          onPress={() => {
+            haptic.select();
+            onLink();
+          }}
+          style={styles.linkWrap}
+        >
+          <Text style={styles.link}>{link}</Text>
+          <ChevronRight size={14} color={colors.green} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+// One AI tip at a time; tap for the next one.
 function AITip({ refreshKey, onAsk }) {
   const [tips, setTips] = useState([]);
   const [index, setIndex] = useState(0);
@@ -166,41 +197,48 @@ function AITip({ refreshKey, onAsk }) {
   const tip = tips[index];
 
   return (
-    <Pressable
+    <PressableScale
+      scaleTo={0.985}
       onPress={() =>
         tips.length > 1 ? setIndex((index + 1) % tips.length) : onAsk()
       }
       onLongPress={onAsk}
-      style={({ pressed }) => [styles.tip, pressed && { opacity: 0.85 }]}
     >
-      <View style={styles.tipIcon}>
-        {state === "loading" ? (
-          <ActivityIndicator size="small" color={P.purple} />
-        ) : (
-          <Text style={{ fontSize: 18 }}>{tip?.emoji || "✨"}</Text>
-        )}
-      </View>
-      <View style={{ flex: 1, gap: 3 }}>
-        <Text style={styles.tipLabel}>
-          PAISAFLOW AI
-          {tips.length > 1 ? `  ·  ${index + 1}/${tips.length}` : ""}
-        </Text>
-        <Text style={styles.tipText} numberOfLines={2}>
-          {state === "loading"
-            ? "Looking at your spending..."
-            : state === "error"
-              ? "Couldn't load tips. Tap to ask AI instead."
-              : tip?.text}
-        </Text>
-      </View>
-      <Pressable
-        onPress={onAsk}
-        hitSlop={10}
-        accessibilityLabel="Ask PaisaFlow AI"
+      <LinearGradient
+        colors={gradients.ai}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.tip}
       >
-        <ChevronRight size={18} color={P.purple} />
-      </Pressable>
-    </Pressable>
+        <View style={styles.tipIcon}>
+          {state === "loading" ? (
+            <ActivityIndicator size="small" color={colors.gold} />
+          ) : (
+            <Sparkles size={19} color={colors.gold} />
+          )}
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={styles.tipLabel}>
+            AI INSIGHT
+            {tips.length > 1 ? `  ·  ${index + 1}/${tips.length}` : ""}
+          </Text>
+          <Text style={styles.tipText} numberOfLines={3}>
+            {state === "loading"
+              ? "Looking at your spending..."
+              : state === "error"
+                ? "Couldn't load tips. Tap to ask PaisaFlow AI instead."
+                : `${tip?.emoji ? `${tip.emoji} ` : ""}${tip?.text || ""}`}
+          </Text>
+        </View>
+        <Pressable
+          onPress={onAsk}
+          hitSlop={10}
+          accessibilityLabel="Ask PaisaFlow AI"
+        >
+          <ChevronRight size={18} color={colors.gold} />
+        </Pressable>
+      </LinearGradient>
+    </PressableScale>
   );
 }
 
@@ -227,13 +265,35 @@ export default function HomeScreen({ navigation }) {
     (Number(settings.openingBalance) || 0) + all.income - all.expense;
   const startOfMonth = balance - now.savings;
   const growth = startOfMonth > 0 ? (now.savings / startOfMonth) * 100 : null;
+  const animatedBalance = useCountUp(balance);
 
   const cats = byCategory(transactions, month)
-    .slice(0, 3)
+    .slice(0, 4)
     .map((c, i) => ({
       ...c,
-      color: categoryByName[c.name]?.color || fallback[i % fallback.length],
+      color: categoryByName[c.name]?.color || FALLBACK[i % FALLBACK.length],
     }));
+  const catTotal = cats.reduce((s, c) => s + c.amount, 0) || 1;
+
+  // Monthly budget = sum of all category limits vs what was spent in those categories.
+  const budget = useMemo(() => {
+    if (!budgets?.length) return null;
+    const limit = budgets.reduce((s, b) => s + (Number(b.limit) || 0), 0);
+    if (limit <= 0) return null;
+    const spent = budgets.reduce(
+      (s, b) => s + spentFor(transactions, b.category, month),
+      0,
+    );
+    const pct = (spent / limit) * 100;
+    const alertAt = Number(settings.budgetAlertPercent) || 80;
+    return {
+      limit,
+      spent,
+      left: limit - spent,
+      pct,
+      level: pct >= 100 ? "over" : pct >= alertAt ? "warn" : "ok",
+    };
+  }, [budgets, transactions, month, settings.budgetAlertPercent]);
 
   const recent = useMemo(
     () =>
@@ -243,7 +303,7 @@ export default function HomeScreen({ navigation }) {
             b.date.localeCompare(a.date) ||
             String(b.createdAt).localeCompare(String(a.createdAt)),
         )
-        .slice(0, 4),
+        .slice(0, 5),
     [transactions],
   );
 
@@ -281,35 +341,36 @@ export default function HomeScreen({ navigation }) {
 
   const firstName = (user?.name || "").split(" ")[0] || "there";
   const show = (v) => (hidden ? "₹ ••••" : money(v));
+  const bal = splitMoney(
+    hidden ? "₹••••••" : money(Math.round(animatedBalance)),
+  );
+  const go = (screen, params) => navigation.navigate(screen, params);
 
   const actions = [
     {
-      label: "Scan",
-      Icon: ScanLine,
-      fg: "#6ee7b7",
-      bg: "rgba(16,185,129,0.16)",
-      go: () => navigation.navigate("Scan"),
-    },
-    {
       label: "Expense",
       Icon: Minus,
-      fg: "#f9a8d4",
-      bg: "rgba(244,114,182,0.14)",
-      go: () => navigation.navigate("TransactionForm", { type: "expense" }),
+      color: colors.red,
+      onPress: () => go("TransactionForm", { type: "expense" }),
     },
     {
       label: "Income",
       Icon: Plus,
-      fg: "#93c5fd",
-      bg: "rgba(96,165,250,0.14)",
-      go: () => navigation.navigate("TransactionForm", { type: "income" }),
+      color: colors.green,
+      onPress: () => go("TransactionForm", { type: "income" }),
+    },
+    {
+      label: "Scan bill",
+      Icon: ScanLine,
+      color: colors.green,
+      onPress: () => go("Scan"),
     },
     {
       label: "Ask AI",
       Icon: Sparkles,
-      fg: "#c4c0ff",
-      bg: "rgba(165,160,255,0.15)",
-      go: () => navigation.navigate("AIChat"),
+      color: colors.gold,
+      gold: true,
+      onPress: () => go("AIChat"),
     },
   ];
 
@@ -317,183 +378,240 @@ export default function HomeScreen({ navigation }) {
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <TopGlow />
 
-      {/* 1. Greeting */}
+      {/* Greeting */}
       <View style={styles.header}>
+        <PressableScale
+          onPress={() => go("Profile")}
+          scaleTo={0.92}
+          style={styles.avatar}
+          accessibilityLabel="My profile"
+        >
+          <Text style={styles.avatarText}>{initials(user?.name)}</Text>
+        </PressableScale>
         <View style={{ flex: 1 }}>
           <Text style={styles.hello}>{greeting()}</Text>
           <Text style={styles.name} numberOfLines={1}>
-            {firstName} 👋
+            {firstName}
           </Text>
         </View>
-        <Pressable
+        <PressableScale
           onPress={() => setBellOpen(true)}
+          scaleTo={0.92}
           style={styles.round}
-          hitSlop={6}
           accessibilityLabel={`Notifications, ${alerts.length}`}
         >
-          <Bell size={20} color={P.soft} />
+          <Bell size={20} color={colors.textSoft} />
           {alerts.length ? (
             <View
               style={[
                 styles.dot,
                 alerts.some((a) => a.tone === "over") && {
-                  backgroundColor: "#f43f5e",
+                  backgroundColor: colors.red,
                 },
               ]}
             />
           ) : null}
-        </Pressable>
+        </PressableScale>
       </View>
 
-      <SyncBanner style={{ marginBottom: 14 }} />
+      <SyncBanner style={{ marginBottom: 4 }} />
 
       <FadeIn>
-        {/* 2. Balance */}
-        <View style={styles.hero}>
-          <BalanceBackground />
-          <View style={styles.heroTop}>
-            <Text style={styles.heroLabel}>Total balance</Text>
-            <Pressable
-              onPress={() => setHidden((h) => !h)}
-              hitSlop={10}
-              accessibilityLabel={hidden ? "Show balance" : "Hide balance"}
-            >
-              {hidden ? (
-                <EyeOff size={18} color="#a7f3d0" />
-              ) : (
-                <Eye size={18} color="#a7f3d0" />
-              )}
-            </Pressable>
-          </View>
-          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-            {show(balance)}
-          </Text>
-          {growth !== null && !hidden ? (
-            <View
-              style={[
-                styles.pill,
-                growth < 0 && { backgroundColor: "rgba(244,63,94,0.18)" },
-              ]}
-            >
-              <Text
-                style={{
-                  color: growth < 0 ? P.red : P.mint,
-                  fontWeight: "800",
-                  fontSize: 12,
-                }}
-              >
-                {growth >= 0 ? "▲" : "▼"} {Math.abs(growth).toFixed(1)}% this
-                month
-              </Text>
-            </View>
-          ) : null}
+        {/* Balance card */}
+        <View style={[styles.heroShadow, shadows.glow]}>
+          <LinearGradient
+            colors={gradients.hero}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.hero}
+          >
+            <View pointerEvents="none" style={styles.orbBig} />
+            <View pointerEvents="none" style={styles.orbRing} />
 
-          <View style={styles.heroSplit}>
-            <View style={styles.heroCol}>
+            <View style={styles.heroTop}>
+              <Text style={styles.brand}>PAISAFLOW</Text>
+              <Crown size={16} color={colors.gold} />
+            </View>
+
+            <View style={[styles.heroTop, { marginTop: 18 }]}>
+              <Text style={styles.heroLabel}>Total balance</Text>
+              <Pressable
+                onPress={() => {
+                  haptic.select();
+                  setHidden((h) => !h);
+                }}
+                hitSlop={12}
+                accessibilityLabel={hidden ? "Show balance" : "Hide balance"}
+              >
+                {hidden ? (
+                  <EyeOff size={18} color={colors.cardText} />
+                ) : (
+                  <Eye size={18} color={colors.cardText} />
+                )}
+              </Pressable>
+            </View>
+
+            <Text
+              style={styles.heroValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              <Text style={styles.heroSymbol}>
+                {bal.sign}
+                {bal.symbol}
+              </Text>
+              {bal.digits}
+            </Text>
+
+            {growth !== null && !hidden ? (
               <View
                 style={[
-                  styles.heroIcon,
-                  { backgroundColor: "rgba(52,211,153,0.18)" },
+                  styles.pill,
+                  growth < 0 && { backgroundColor: "rgba(243,155,155,0.16)" },
                 ]}
               >
-                <ArrowDownLeft size={15} color={P.mint} />
-              </View>
-              <View>
-                <Text style={styles.heroSmall}>Income</Text>
                 <Text
-                  style={styles.heroNum}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
+                  style={{
+                    color: growth < 0 ? colors.red : colors.greenSoft,
+                    fontWeight: "600",
+                    fontSize: 12,
+                  }}
                 >
-                  {show(now.income)}
+                  {growth >= 0 ? "▲" : "▼"} {Math.abs(growth).toFixed(1)}% this
+                  month
                 </Text>
               </View>
-            </View>
-            <View style={styles.heroDivider} />
-            <View style={styles.heroCol}>
-              <View
-                style={[
-                  styles.heroIcon,
-                  { backgroundColor: "rgba(244,63,94,0.16)" },
-                ]}
-              >
-                <ArrowUpRight size={15} color={P.red} />
-              </View>
-              <View>
-                <Text style={styles.heroSmall}>Spent</Text>
-                <Text
-                  style={styles.heroNum}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
+            ) : null}
+
+            <View style={styles.heroSplit}>
+              <View style={styles.heroTile}>
+                <View
+                  style={[
+                    styles.heroIcon,
+                    { backgroundColor: "rgba(47,211,154,0.18)" },
+                  ]}
                 >
-                  {show(now.expense)}
-                </Text>
+                  <ArrowDownLeft size={14} color={colors.greenSoft} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroSmall}>Income</Text>
+                  <Text
+                    style={[styles.heroNum, { color: colors.greenSoft }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {show(now.income)}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.heroTile}>
+                <View
+                  style={[
+                    styles.heroIcon,
+                    { backgroundColor: "rgba(243,155,155,0.16)" },
+                  ]}
+                >
+                  <ArrowUpRight size={14} color={colors.red} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroSmall}>Spent</Text>
+                  <Text
+                    style={[styles.heroNum, { color: "#f6c1c1" }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {show(now.expense)}
+                  </Text>
+                </View>
               </View>
             </View>
-          </View>
+          </LinearGradient>
         </View>
 
-        {/* 3. Quick actions */}
+        {/* Quick actions */}
         <View style={styles.actions}>
-          {actions.map(({ label, Icon, fg, bg, go }) => (
-            <Pressable
+          {actions.map(({ label, Icon, color, gold, onPress }) => (
+            <PressableScale
               key={label}
-              onPress={go}
-              style={({ pressed }) => [
-                styles.action,
-                pressed && { transform: [{ scale: 0.94 }] },
-              ]}
+              onPress={onPress}
+              scaleTo={0.92}
+              style={styles.action}
             >
-              <View style={[styles.actionIcon, { backgroundColor: bg }]}>
-                <Icon size={22} color={fg} />
+              <View style={[styles.actionIcon, gold && styles.actionGold]}>
+                <Icon size={22} color={color} strokeWidth={2.2} />
               </View>
               <Text style={styles.actionText}>{label}</Text>
-            </Pressable>
+            </PressableScale>
           ))}
         </View>
       </FadeIn>
 
       <FadeIn delay={140}>
-        {/* 4. One AI tip */}
-        <AITip
-          refreshKey={transactions.length}
-          onAsk={() => navigation.navigate("AIChat")}
-        />
+        {/* AI insight */}
+        <AITip refreshKey={transactions.length} onAsk={() => go("AIChat")} />
 
-        {/* 5a. This month */}
+        {/* Monthly budget */}
+        {budget ? (
+          <PressableScale
+            scaleTo={0.985}
+            onPress={() => go("Budgets")}
+            style={styles.card}
+          >
+            <View style={styles.cardHead}>
+              <Text style={styles.cardTitle}>{monthName(month)} budget</Text>
+              <Text style={styles.budgetFig}>
+                {show(budget.spent)}{" "}
+                <Text style={{ color: colors.muted }}>
+                  / {show(budget.limit)}
+                </Text>
+              </Text>
+            </View>
+            <Progress pct={budget.pct} level={budget.level} height={8} />
+            <Text style={styles.budgetNote}>
+              {budget.left >= 0
+                ? `${show(budget.left)} left · ${daysLeftInMonth()} day${daysLeftInMonth() === 1 ? "" : "s"} to go`
+                : `${show(-budget.left)} over budget`}
+            </Text>
+          </PressableScale>
+        ) : null}
+
+        {/* This month split */}
         <View style={styles.card}>
-          <View style={styles.cardHead}>
-            <Text style={styles.cardTitle}>{monthName(month)}</Text>
-            <Pressable
-              onPress={() => navigation.navigate("Analytics")}
-              hitSlop={10}
-            >
-              <Text style={styles.link}>Details</Text>
-            </Pressable>
-          </View>
+          <CardHead
+            title={monthName(month)}
+            link="Insights"
+            onLink={() => go("Analytics")}
+          />
           {cats.length === 0 ? (
             <Text style={styles.empty}>
-              No spending yet this month. Scan your first bill 📸
+              No spending yet this month. Scan your first bill to get started.
             </Text>
           ) : (
             <View style={styles.monthRow}>
               <Donut
                 data={cats}
-                size={118}
-                thickness={15}
+                size={116}
+                thickness={13}
                 centerTop={hidden ? "••••" : `${Math.round(now.rate ?? 0)}%`}
                 centerBottom="saved"
               />
-              <View style={{ flex: 1, gap: 14 }}>
+              <View style={{ flex: 1, gap: 12 }}>
                 {cats.map((c) => (
-                  <View key={c.name} style={styles.catRow}>
-                    <View
-                      style={[styles.catDot, { backgroundColor: c.color }]}
+                  <View key={c.name} style={{ gap: 5 }}>
+                    <View style={styles.catRow}>
+                      <View
+                        style={[styles.catDot, { backgroundColor: c.color }]}
+                      />
+                      <Text style={styles.catName} numberOfLines={1}>
+                        {c.name}
+                      </Text>
+                      <Text style={styles.catAmt}>{show(c.amount)}</Text>
+                    </View>
+                    <Progress
+                      pct={(c.amount / catTotal) * 100}
+                      color={c.color}
+                      height={3}
                     />
-                    <Text style={styles.catName} numberOfLines={1}>
-                      {c.name}
-                    </Text>
-                    <Text style={styles.catAmt}>{show(c.amount)}</Text>
                   </View>
                 ))}
               </View>
@@ -501,17 +619,13 @@ export default function HomeScreen({ navigation }) {
           )}
         </View>
 
-        {/* 5b. Recent */}
+        {/* Recent */}
         <View style={styles.card}>
-          <View style={styles.cardHead}>
-            <Text style={styles.cardTitle}>Recent</Text>
-            <Pressable
-              onPress={() => navigation.navigate("Transactions")}
-              hitSlop={10}
-            >
-              <Text style={styles.link}>See all</Text>
-            </Pressable>
-          </View>
+          <CardHead
+            title="Recent"
+            link="See all"
+            onLink={() => go("Transactions")}
+          />
           {recent.length === 0 ? (
             <Text style={styles.empty}>
               Your transactions will show up here.
@@ -524,9 +638,7 @@ export default function HomeScreen({ navigation }) {
                 categoryByName={categoryByName}
                 money={hidden ? () => "••••" : money}
                 fmtDate={fmtDate}
-                onPress={() =>
-                  navigation.navigate("TransactionForm", { transaction: t })
-                }
+                onPress={() => go("TransactionForm", { transaction: t })}
                 last={i === recent.length - 1}
               />
             ))
@@ -540,39 +652,41 @@ export default function HomeScreen({ navigation }) {
         title="Notifications"
       >
         {alerts.length === 0 ? (
-          <Text style={styles.empty}>You're all caught up 🎉</Text>
+          <Text style={styles.empty}>You're all caught up.</Text>
         ) : (
-          alerts.map(({ id, icon: Icon, tone, text, go }) => (
-            <Pressable
-              key={id}
-              onPress={() => {
-                setBellOpen(false);
-                navigation.navigate(go);
-              }}
-              style={[
-                styles.alert,
-                {
-                  backgroundColor:
-                    tone === "over"
-                      ? "rgba(244,63,94,0.13)"
-                      : "rgba(251,191,36,0.12)",
-                },
-              ]}
-            >
-              <Icon size={17} color={tone === "over" ? P.red : P.amber} />
-              <Text
-                style={{
-                  color: tone === "over" ? P.red : P.amber,
-                  flex: 1,
-                  fontSize: 14,
-                  fontWeight: "600",
+          alerts.map(({ id, icon: Icon, tone, text, go: target }) => {
+            const over = tone === "over";
+            return (
+              <PressableScale
+                key={id}
+                scaleTo={0.98}
+                onPress={() => {
+                  setBellOpen(false);
+                  go(target);
                 }}
+                style={[
+                  styles.alert,
+                  {
+                    backgroundColor: over ? colors.redBg : colors.amberBg,
+                    borderColor: over ? colors.redBorder : "#4a3a18",
+                  },
+                ]}
               >
-                {text}
-              </Text>
-              <ChevronRight size={16} color={P.muted} />
-            </Pressable>
-          ))
+                <Icon size={17} color={over ? colors.red : colors.amber} />
+                <Text
+                  style={{
+                    color: over ? colors.red : colors.amber,
+                    flex: 1,
+                    fontSize: 14,
+                    fontWeight: "500",
+                  }}
+                >
+                  {text}
+                </Text>
+                <ChevronRight size={16} color={colors.muted} />
+              </PressableScale>
+            );
+          })
         )}
       </Sheet>
     </Screen>
@@ -580,149 +694,189 @@ export default function HomeScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  glow: { position: "absolute", top: -18, left: -18, right: -18, height: 460 },
+  glow: { position: "absolute", top: -20, left: -20, right: -20, height: 440 },
 
-  header: {
-    flexDirection: "row",
+  header: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: colors.gold,
+    backgroundColor: colors.goldBg,
     alignItems: "center",
-    gap: 12,
-    marginBottom: 4,
+    justifyContent: "center",
   },
-  hello: { color: P.muted, fontSize: 14, fontWeight: "500" },
+  avatarText: {
+    color: colors.goldSoft,
+    fontSize: 14,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+  },
+  hello: { color: colors.muted, fontSize: 13 },
   name: {
-    color: P.text,
-    fontSize: 30,
-    fontWeight: "800",
-    letterSpacing: -0.8,
-    marginTop: 2,
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: "600",
+    letterSpacing: -0.4,
+    marginTop: 1,
   },
   round: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: P.glass,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.panel,
     borderWidth: 1,
-    borderColor: P.line,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
   dot: {
     position: "absolute",
-    top: 11,
-    right: 12,
+    top: 10,
+    right: 11,
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: P.green,
+    backgroundColor: colors.green,
     borderWidth: 2,
-    borderColor: "#0b1016",
+    borderColor: colors.panel,
   },
 
+  heroShadow: { borderRadius: radius.xl + 4 },
   hero: {
-    borderRadius: 28,
+    borderRadius: radius.xl + 4,
     padding: 22,
     overflow: "hidden",
-    backgroundColor: "#0b1a16",
     borderWidth: 1,
-    borderColor: "rgba(110,231,183,0.32)",
-    shadowColor: "#10b981",
-    shadowOpacity: 0.35,
-    shadowRadius: 26,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 12,
+    borderColor: colors.greenBorder,
+  },
+  orbBig: {
+    position: "absolute",
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: "rgba(255,255,255,0.045)",
+    right: -80,
+    top: -100,
+  },
+  orbRing: {
+    position: "absolute",
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    borderWidth: 1,
+    borderColor: "rgba(159,216,194,0.16)",
+    right: 24,
+    bottom: -80,
   },
   heroTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  heroLabel: { color: "#a7f3d0", fontSize: 14, fontWeight: "600" },
+  brand: {
+    color: colors.cardText,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 2.4,
+  },
+  heroLabel: { color: colors.cardText, fontSize: 13 },
   heroValue: {
     color: "#ffffff",
-    fontSize: 42,
-    fontWeight: "800",
-    letterSpacing: -1.5,
-    marginTop: 10,
+    fontSize: 40,
+    fontWeight: "300",
+    letterSpacing: -1.4,
+    marginTop: 4,
+    fontVariant: ["tabular-nums"],
   },
+  heroSymbol: { fontSize: 26, color: colors.cardText, fontWeight: "300" },
   pill: {
     alignSelf: "flex-start",
-    backgroundColor: "rgba(52,211,153,0.2)",
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 20,
-    marginTop: 10,
+    backgroundColor: "rgba(47,211,154,0.16)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    marginTop: 8,
   },
-  heroSplit: {
+  heroSplit: { flexDirection: "row", gap: 10, marginTop: 20 },
+  heroTile: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 22,
-    paddingTop: 18,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.08)",
-  },
-  heroCol: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
-  heroDivider: {
-    width: 1,
-    height: 34,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    marginHorizontal: 12,
+    gap: 10,
+    backgroundColor: "rgba(0,0,0,0.22)",
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
   heroIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 30,
+    height: 30,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  heroSmall: { color: "#9fd8c3", fontSize: 12 },
-  heroNum: { color: P.text, fontSize: 17, fontWeight: "800", marginTop: 2 },
+  heroSmall: { color: colors.cardText, fontSize: 11 },
+  heroNum: {
+    fontSize: 15,
+    fontWeight: "600",
+    marginTop: 1,
+    fontVariant: ["tabular-nums"],
+  },
 
   actions: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
-  action: { alignItems: "center", gap: 8, width: 72 },
+  action: { alignItems: "center", gap: 7, width: 74 },
   actionIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 58,
+    height: 58,
+    borderRadius: 19,
+    backgroundColor: colors.panelHigh,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
-  actionText: { color: P.soft, fontSize: 12, fontWeight: "700" },
+  actionGold: {
+    backgroundColor: colors.goldBg,
+    borderColor: colors.goldBorder,
+  },
+  actionText: { color: colors.textSoft, fontSize: 12, fontWeight: "500" },
 
   tip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     padding: 14,
-    borderRadius: 22,
-    backgroundColor: "rgba(165,160,255,0.07)",
+    borderRadius: radius.lg + 2,
     borderWidth: 1,
-    borderColor: "rgba(165,160,255,0.22)",
+    borderColor: colors.goldBorder,
   },
   tipIcon: {
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: "rgba(165,160,255,0.14)",
+    backgroundColor: "rgba(217,181,108,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
   tipLabel: {
-    color: P.purple,
+    color: colors.gold,
     fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    fontWeight: "600",
+    letterSpacing: 1.6,
   },
-  tipText: { color: P.soft, fontSize: 14, lineHeight: 19 },
+  tipText: { color: "#d6cfbd", fontSize: 13.5, lineHeight: 19 },
 
   card: {
-    backgroundColor: P.glass,
+    backgroundColor: colors.panel,
     borderWidth: 1,
-    borderColor: P.line,
-    borderRadius: 24,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
     padding: 18,
   },
   cardHead: {
@@ -731,21 +885,36 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 14,
   },
-  cardTitle: { color: P.text, fontSize: 17, fontWeight: "800" },
-  link: { color: P.mint, fontSize: 13, fontWeight: "700" },
-  empty: { color: P.muted, fontSize: 14, lineHeight: 20 },
+  cardTitle: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  linkWrap: { flexDirection: "row", alignItems: "center", gap: 2 },
+  link: { color: colors.green, fontSize: 13, fontWeight: "500" },
+  empty: { color: colors.muted, fontSize: 14, lineHeight: 20 },
 
-  monthRow: { flexDirection: "row", alignItems: "center", gap: 20 },
-  catRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  catDot: { width: 10, height: 10, borderRadius: 5 },
-  catName: { color: P.soft, fontSize: 14, flex: 1 },
-  catAmt: { color: P.text, fontSize: 14, fontWeight: "800" },
+  budgetFig: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+  },
+  budgetNote: { color: colors.muted, fontSize: 12, marginTop: 10 },
+
+  monthRow: { flexDirection: "row", alignItems: "center", gap: 18 },
+  catRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  catDot: { width: 8, height: 8, borderRadius: 4 },
+  catName: { color: colors.textSoft, fontSize: 13, flex: 1 },
+  catAmt: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
 
   alert: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     padding: 14,
-    borderRadius: 14,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
 });

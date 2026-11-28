@@ -1,26 +1,43 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import { Image, Text, View } from "react-native";
+// Add / edit a transaction (premium): big amount entry, quick-add chips,
+// tappable category and payment chips, scanned-bill summary.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import Save from "lucide-react-native/icons/save";
 import Plus from "lucide-react-native/icons/plus";
 import Trash from "lucide-react-native/icons/trash";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Sparkles from "lucide-react-native/icons/sparkles";
+import TriangleExclamationPoint from "lucide-react-native/icons/triangle-exclamation-point";
+import Smartphone from "lucide-react-native/icons/smartphone";
+import Banknote from "lucide-react-native/icons/banknote";
+import CreditCard from "lucide-react-native/icons/credit-card";
+import Landmark from "lucide-react-native/icons/landmark";
+import Wallet from "lucide-react-native/icons/wallet";
 import { useFinance } from "../context/FinanceContext";
 import {
   Screen,
   Input,
   TypeSwitch,
-  Select,
   DateField,
   FormError,
   Button,
   IconButton,
   confirm,
   Row,
+  Label,
+  haptic,
 } from "../components/ui";
-import CategoryIcon from "../components/CategoryIcon";
+import CategoryIcon, { withAlpha } from "../components/CategoryIcon";
 import { todayISO, currencySymbol } from "../lib/format";
-import { colors, fonts } from "../theme";
+import { colors, fonts, radius } from "../theme";
 
 export const PAYMENT_METHODS = [
   "UPI",
@@ -30,6 +47,17 @@ export const PAYMENT_METHODS = [
   "Net Banking",
   "Wallet",
 ];
+
+const METHOD_ICONS = {
+  UPI: Smartphone,
+  Cash: Banknote,
+  "Debit Card": CreditCard,
+  "Credit Card": CreditCard,
+  "Net Banking": Landmark,
+  Wallet,
+};
+
+const QUICK = [100, 500, 1000, 2000];
 
 /*
   Add / edit a transaction.
@@ -43,6 +71,7 @@ export default function TransactionFormScreen({ route, navigation }) {
   const { categories, categoryByName, add, update, remove, settings, fmtDate } =
     useFinance();
   const editing = Boolean(transaction?.id);
+  const amountRef = useRef(null);
 
   const [form, setForm] = useState(() => ({
     name: transaction?.name ?? prefill?.name ?? "",
@@ -60,6 +89,7 @@ export default function TransactionFormScreen({ route, navigation }) {
   }));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [amountFocused, setAmountFocused] = useState(false);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -99,11 +129,22 @@ export default function TransactionFormScreen({ route, navigation }) {
   }, [form.type, categories]);
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const income = form.type === "income";
+  const accent = income ? colors.green : colors.text;
+  const symbol = currencySymbol(settings.currency).trim();
+  const unsure = prefill?.amountConfidence === "low";
+
+  const addQuick = (n) => {
+    haptic.select();
+    const cur = Number(String(form.amount).replace(/,/g, "")) || 0;
+    set("amount")(String(cur + n));
+  };
 
   const save = async () => {
     const amount = Number(String(form.amount).replace(/,/g, ""));
-    if (!form.name.trim()) return setError("Please enter a title.");
-    if (!(amount > 0)) return setError("Amount must be more than 0.");
+    if (!(amount > 0)) return setError("Enter an amount more than 0.");
+    if (!form.name.trim())
+      return setError("Add a title so you can find it later.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date || ""))
       return setError("Pick a valid date.");
     setSaving(true);
@@ -120,12 +161,9 @@ export default function TransactionFormScreen({ route, navigation }) {
       };
       if (editing) await update("transactions", transaction.id, payload);
       else await add("transactions", payload);
-      if (prefill) {
-        // Saved a scanned bill: close this form and open the Home tab.
-        navigation.navigate("Tabs", { screen: "Home" });
-      } else {
-        navigation.goBack();
-      }
+      haptic.success();
+      if (prefill) navigation.navigate("Tabs", { screen: "Home" });
+      else navigation.goBack();
     } catch (e) {
       setError(e.message);
       setSaving(false);
@@ -148,61 +186,193 @@ export default function TransactionFormScreen({ route, navigation }) {
 
   return (
     <Screen edges={[]}>
+      {/* Scanned bill summary */}
       {prefill ? (
-        <View
-          style={{
-            backgroundColor: colors.greenBg,
-            borderColor: "#285c4b",
-            borderWidth: 1,
-            borderRadius: 12,
-            padding: 12,
-            flexDirection: "row",
-            gap: 12,
-            alignItems: "center",
-          }}
-        >
+        <View style={styles.scanCard}>
           {prefill.photoUri ? (
-            <Image
-              source={{ uri: prefill.photoUri }}
-              style={{ width: 52, height: 68, borderRadius: 6 }}
-            />
+            <Image source={{ uri: prefill.photoUri }} style={styles.thumb} />
           ) : (
-            <ScanLine size={22} color={colors.greenSoft} />
+            <View
+              style={[
+                styles.thumb,
+                {
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: colors.panelHigh,
+                },
+              ]}
+            >
+              <ScanLine size={22} color={colors.greenSoft} />
+            </View>
           )}
-          <View style={{ flex: 1, gap: 3 }}>
+          <View style={{ flex: 1, gap: 4 }}>
             <Row gap={6}>
-              {prefill.source === "ai" ? (
-                <Sparkles size={14} color={colors.purple} />
-              ) : null}
-              <Text
-                style={{ color: "#b8f3dc", fontWeight: "700", fontSize: 13 }}
-              >
+              <Sparkles size={13} color={colors.gold} />
+              <Text style={styles.scanTitle}>
                 {prefill.source === "ai"
                   ? "Read by PaisaFlow AI"
                   : "Filled from your bill"}
               </Text>
             </Row>
-            <Text style={{ color: "#91b5a7", fontSize: 12, lineHeight: 17 }}>
-              {prefill.amountConfidence === "low"
+            <Text style={styles.scanSub}>
+              {unsure
                 ? "We weren't sure about the total. Please check the amount."
-                : "Check the details below, change anything that's wrong, then save."}
+                : "Check the details, fix anything that's off, then save."}
             </Text>
           </View>
         </View>
       ) : null}
 
-      {prefill?.items?.length ? (
-        <View
-          style={{
-            backgroundColor: colors.panel,
-            borderColor: colors.border,
-            borderWidth: 1,
-            borderRadius: 12,
-            padding: 12,
-            gap: 8,
-          }}
+      <TypeSwitch value={form.type} onChange={set("type")} />
+
+      {/* Big amount */}
+      <Pressable
+        onPress={() => amountRef.current?.focus()}
+        style={[
+          styles.amountBox,
+          amountFocused && styles.amountFocused,
+          unsure && styles.amountUnsure,
+        ]}
+      >
+        <Text style={styles.amountLabel}>
+          {income ? "Amount received" : "Amount spent"}
+        </Text>
+        <View style={styles.amountRow}>
+          <Text
+            style={[
+              styles.amountSymbol,
+              { color: form.amount ? accent : colors.faint },
+            ]}
+          >
+            {symbol}
+          </Text>
+          <TextInput
+            ref={amountRef}
+            value={form.amount}
+            onChangeText={(v) => set("amount")(v.replace(/[^0-9.,]/g, ""))}
+            onFocus={() => setAmountFocused(true)}
+            onBlur={() => setAmountFocused(false)}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={colors.faint}
+            selectionColor={colors.green}
+            autoFocus={!editing && !prefill}
+            style={[styles.amountInput, { color: accent }]}
+            maxLength={12}
+          />
+        </View>
+        {unsure ? (
+          <Row gap={6} style={{ justifyContent: "center" }}>
+            <TriangleExclamationPoint size={13} color={colors.amber} />
+            <Text style={{ color: colors.amber, fontSize: 12 }}>
+              Double-check this total
+            </Text>
+          </Row>
+        ) : null}
+        <View style={styles.quickRow}>
+          {QUICK.map((n) => (
+            <Pressable
+              key={n}
+              onPress={() => addQuick(n)}
+              style={({ pressed }) => [
+                styles.quick,
+                pressed && { backgroundColor: colors.borderStrong },
+              ]}
+            >
+              <Text style={styles.quickText}>+{n.toLocaleString("en-IN")}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </Pressable>
+
+      <Input
+        label="Title"
+        value={form.name}
+        onChangeText={set("name")}
+        placeholder={income ? "Monthly salary" : "Groceries at DMart"}
+        maxLength={80}
+      />
+
+      {/* Category chips */}
+      <View style={{ gap: 10 }}>
+        <Label>Category</Label>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
+          style={{ marginHorizontal: -20 }}
         >
-          <Text style={fonts.tiny}>ITEMS ON THE BILL</Text>
+          {options.map((c) => {
+            const on = c.name === form.category;
+            const color = c.color || colors.green;
+            return (
+              <Pressable
+                key={c.name}
+                onPress={() => {
+                  haptic.select();
+                  set("category")(c.name);
+                }}
+                style={[
+                  styles.catChip,
+                  on && {
+                    borderColor: color,
+                    backgroundColor: withAlpha(color, 0.12),
+                  },
+                ]}
+              >
+                <CategoryIcon
+                  category={c.name}
+                  categoryByName={categoryByName}
+                  size={14}
+                  box={28}
+                />
+                <Text style={[styles.catText, on && { color: colors.text }]}>
+                  {c.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Payment method chips */}
+      <View style={{ gap: 10 }}>
+        <Label>Paid via</Label>
+        <View style={styles.methodGrid}>
+          {PAYMENT_METHODS.map((m) => {
+            const on = m === form.paymentMethod;
+            const Icon = METHOD_ICONS[m] || Wallet;
+            return (
+              <Pressable
+                key={m}
+                onPress={() => {
+                  haptic.select();
+                  set("paymentMethod")(m);
+                }}
+                style={[styles.method, on && styles.methodOn]}
+              >
+                <Icon size={15} color={on ? colors.green : colors.muted} />
+                <Text style={[styles.methodText, on && { color: colors.text }]}>
+                  {m}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <DateField
+        label="Date"
+        value={form.date}
+        onChange={set("date")}
+        format={fmtDate}
+        maximumDate={new Date()}
+      />
+
+      {/* Bill items */}
+      {prefill?.items?.length ? (
+        <View style={styles.items}>
+          <Text style={fonts.eyebrow}>ITEMS ON THE BILL</Text>
           {prefill.items.map((i, n) => (
             <Row key={n}>
               <Text
@@ -210,84 +380,17 @@ export default function TransactionFormScreen({ route, navigation }) {
                 numberOfLines={1}
               >
                 {i.name}
-                {i.qty > 1 ? ` × ${i.qty}` : ""}
+                {i.qty > 1 ? (
+                  <Text style={{ color: colors.faint }}>{`  × ${i.qty}`}</Text>
+                ) : null}
               </Text>
               {i.amount ? (
-                <Text
-                  style={{
-                    color: colors.text,
-                    fontSize: 13,
-                    fontWeight: "600",
-                  }}
-                >
-                  ₹{i.amount}
-                </Text>
+                <Text style={styles.itemAmt}>₹{i.amount}</Text>
               ) : null}
             </Row>
           ))}
         </View>
       ) : null}
-
-      <View style={{ gap: 8 }}>
-        <Text style={fonts.small}>Type</Text>
-        <TypeSwitch value={form.type} onChange={set("type")} />
-      </View>
-
-      <Input
-        label={`Amount (${currencySymbol(settings.currency).trim()})`}
-        value={form.amount}
-        onChangeText={(v) => set("amount")(v.replace(/[^0-9.,]/g, ""))}
-        keyboardType="decimal-pad"
-        placeholder="0"
-        autoFocus={!editing && !prefill}
-        style={{}}
-      />
-      <Input
-        label="Title"
-        value={form.name}
-        onChangeText={set("name")}
-        placeholder={
-          form.type === "income"
-            ? "e.g. Monthly salary"
-            : "e.g. Groceries at DMart"
-        }
-        maxLength={80}
-      />
-
-      <Select
-        label="Category"
-        value={form.category}
-        onChange={set("category")}
-        options={options.map((c) => c.name)}
-        renderIcon={(name) => (
-          <CategoryIcon
-            category={name}
-            categoryByName={categoryByName}
-            size={15}
-            box={30}
-          />
-        )}
-      />
-
-      <Row gap={12} style={{ alignItems: "flex-start" }}>
-        <View style={{ flex: 1 }}>
-          <DateField
-            label="Date"
-            value={form.date}
-            onChange={set("date")}
-            format={fmtDate}
-            maximumDate={new Date()}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Select
-            label="Paid via"
-            value={form.paymentMethod}
-            onChange={set("paymentMethod")}
-            options={PAYMENT_METHODS}
-          />
-        </View>
-      </Row>
 
       <Input
         label="Note (optional)"
@@ -295,12 +398,19 @@ export default function TransactionFormScreen({ route, navigation }) {
         onChangeText={set("note")}
         placeholder="Add a short note"
         maxLength={200}
+        multiline
       />
 
       <FormError message={error} />
       <Button
         title={
-          saving ? "Saving..." : editing ? "Save changes" : "Save transaction"
+          saving
+            ? "Saving..."
+            : editing
+              ? "Save changes"
+              : income
+                ? "Save income"
+                : "Save expense"
         }
         icon={editing ? Save : Plus}
         onPress={save}
@@ -308,12 +418,122 @@ export default function TransactionFormScreen({ route, navigation }) {
       />
       {editing ? (
         <Button
-          title="Delete"
-          variant="danger"
+          title="Delete transaction"
+          variant="ghost"
           icon={Trash}
           onPress={onDelete}
+          style={{ marginTop: -6 }}
         />
       ) : null}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  scanCard: {
+    flexDirection: "row",
+    gap: 12,
+    alignItems: "center",
+    backgroundColor: colors.goldBg,
+    borderColor: colors.goldBorder,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: 12,
+  },
+  thumb: { width: 52, height: 68, borderRadius: 10 },
+  scanTitle: { color: colors.goldSoft, fontWeight: "600", fontSize: 13 },
+  scanSub: { color: "#c9c2b0", fontSize: 12, lineHeight: 17 },
+
+  amountBox: {
+    backgroundColor: colors.panel,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    paddingTop: 16,
+    paddingBottom: 14,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    gap: 8,
+  },
+  amountFocused: {
+    borderColor: colors.greenBorder,
+    backgroundColor: colors.panelHigh,
+  },
+  amountUnsure: { borderColor: "#6b5222" },
+  amountLabel: { color: colors.muted, fontSize: 12 },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  amountSymbol: { fontSize: 30, fontWeight: "300", marginRight: 4 },
+  amountInput: {
+    fontSize: 46,
+    fontWeight: "300",
+    letterSpacing: -1.5,
+    minWidth: 60,
+    paddingVertical: 0,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
+  quickRow: { flexDirection: "row", gap: 8, marginTop: 4 },
+  quick: {
+    backgroundColor: colors.panelHigh,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  quickText: {
+    color: colors.textSoft,
+    fontSize: 12,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+  },
+
+  catChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.panel,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingLeft: 5,
+    paddingRight: 14,
+    paddingVertical: 5,
+  },
+  catText: { color: colors.textSoft, fontSize: 13, fontWeight: "500" },
+
+  methodGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  method: {
+    width: "31.6%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: colors.panel,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: 11,
+  },
+  methodOn: { borderColor: colors.green, backgroundColor: colors.greenBg },
+  methodText: { color: colors.muted, fontSize: 12, fontWeight: "500" },
+
+  items: {
+    backgroundColor: colors.panel,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: 14,
+    gap: 10,
+  },
+  itemAmt: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+});

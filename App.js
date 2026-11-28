@@ -56,30 +56,36 @@ const navTheme = {
 };
 
 const stackHeader = {
-  headerStyle: { backgroundColor: colors.surface },
+  headerStyle: { backgroundColor: colors.bg },
   headerTintColor: colors.text,
-  headerTitleStyle: { fontWeight: "700" },
+  headerTitleStyle: { fontWeight: "600", fontSize: 17 },
   headerShadowVisible: false,
+  headerBackButtonDisplayMode: "minimal",
   contentStyle: { backgroundColor: colors.bg },
+  animation: "slide_from_right",
 };
 
 function ScanTabIcon({ focused }) {
   return (
     <View
       style={{
-        width: 54,
-        height: 54,
-        borderRadius: 27,
+        width: 56,
+        height: 56,
+        borderRadius: 19,
         backgroundColor: colors.green,
         alignItems: "center",
         justifyContent: "center",
-        marginTop: -22,
+        marginTop: -24,
         borderWidth: 4,
         borderColor: colors.bg,
-        opacity: focused ? 1 : 0.92,
+        shadowColor: colors.green,
+        shadowOpacity: focused ? 0.55 : 0.35,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 6 },
+        elevation: 10,
       }}
     >
-      <ScanLine size={24} color={colors.onGreen} />
+      <ScanLine size={24} color={colors.onGreen} strokeWidth={2.4} />
     </View>
   );
 }
@@ -90,16 +96,18 @@ function Tabs() {
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.greenSoft,
-        tabBarInactiveTintColor: "#7b8899",
+        tabBarActiveTintColor: colors.green,
+        tabBarInactiveTintColor: colors.faint,
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
-          height: 62 + insets.bottom,
+          borderTopWidth: 1,
+          height: 64 + insets.bottom,
           paddingBottom: Math.max(8, insets.bottom),
-          paddingTop: 6,
+          paddingTop: 8,
+          elevation: 0,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "500", marginTop: 2 },
       }}
     >
       <Tab.Screen
@@ -184,7 +192,12 @@ function SignedIn() {
       <Stack.Screen
         name="TransactionForm"
         component={TransactionFormScreen}
-        options={{ title: "Transaction", presentation: "modal" }}
+        options={({ route }) => ({
+          title: route.params?.transaction
+            ? "Edit transaction"
+            : "New transaction",
+          presentation: "modal",
+        })}
       />
       <Stack.Screen name="Budgets" component={BudgetsScreen} />
       <Stack.Screen name="Recurring" component={RecurringScreen} />
@@ -218,7 +231,7 @@ function Root() {
 
   // Show the animated splash for at least 2 seconds.
   useEffect(() => {
-    const t = setTimeout(() => setSplashDone(true), 2000);
+    const t = setTimeout(() => setSplashDone(true), 3000);
     store
       .get(ONBOARDED_KEY)
       .then((v) => setOnboarded(v === "yes"))

@@ -1,35 +1,94 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import CategoryIcon from "./CategoryIcon";
-import { colors } from "../theme";
+import { haptic } from "./ui";
+import { colors, fonts, radius } from "../theme";
 
-export default function TransactionRow({ t, categoryByName, money, fmtDate, onPress, showDate = true, last }) {
+export default function TransactionRow({
+  t,
+  categoryByName,
+  money,
+  fmtDate,
+  onPress,
+  showDate = true,
+  last,
+}) {
   const income = t.type === "income";
+  const meta = [t.category, showDate && fmtDate(t.date), t.paymentMethod]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <Pressable
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingVertical: 12,
-        borderBottomWidth: last ? 0 : 1,
-        borderBottomColor: "#222d38",
-        opacity: pressed ? 0.7 : 1,
-      })}
+      onPress={() => {
+        if (!onPress) return;
+        haptic.tap();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <CategoryIcon category={t.category} categoryByName={categoryByName} />
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+
+      <View style={styles.body}>
+        <Text style={styles.name} numberOfLines={1}>
           {t.name}
         </Text>
-        <Text style={{ color: colors.muted, fontSize: 11 }} numberOfLines={1}>
-          {[t.category, showDate && fmtDate(t.date), t.paymentMethod, t.note].filter(Boolean).join(" · ")}
+        <Text style={styles.meta} numberOfLines={1}>
+          {meta}
         </Text>
+        {t.note ? (
+          <Text style={styles.note} numberOfLines={1}>
+            {t.note}
+          </Text>
+        ) : null}
       </View>
-      <Text style={{ color: income ? "#39d7a2" : colors.text, fontWeight: "700", fontSize: 14 }}>
-        {income ? "+" : "-"}
-        {money(t.amount)}
-      </Text>
+
+      <View style={{ alignItems: "flex-end" }}>
+        <Text
+          style={[
+            styles.amount,
+            { color: income ? colors.green : colors.text },
+          ]}
+        >
+          {income ? "+" : "−"}
+          {money(t.amount)}
+        </Text>
+        {income ? <Text style={styles.tag}>Income</Text> : null}
+      </View>
+
+      {!last ? <View style={styles.divider} /> : null}
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 6,
+    marginHorizontal: -6,
+    borderRadius: radius.md,
+  },
+  pressed: { backgroundColor: colors.panelHigh },
+  body: { flex: 1, gap: 3 },
+  name: { color: colors.text, fontSize: 15, fontWeight: "500" },
+  meta: { color: colors.muted, fontSize: 12 },
+  note: { color: colors.faint, fontSize: 11, fontStyle: "italic" },
+  amount: { ...fonts.amount },
+  tag: {
+    color: colors.greenSoft,
+    fontSize: 10,
+    marginTop: 3,
+    letterSpacing: 0.4,
+  },
+  // divider starts after the icon, like iOS lists
+  divider: {
+    position: "absolute",
+    left: 60,
+    right: 6,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+});

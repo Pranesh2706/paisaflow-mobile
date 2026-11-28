@@ -1,15 +1,18 @@
-import { useState } from "react";
+// PaisaFlow Scan (premium): animated viewfinder, camera / gallery / manual,
+// photo preview with scan frame, live "AI is reading" state, tips.
+import { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
+  Animated,
   Image,
   Linking,
-  Pressable,
+  Platform,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { LinearGradient } from "expo-linear-gradient";
 import Camera from "lucide-react-native/icons/camera";
 import Images from "lucide-react-native/icons/images";
 import ScanLine from "lucide-react-native/icons/scan-line";
@@ -18,11 +21,23 @@ import Crop from "lucide-react-native/icons/crop";
 import Receipt from "lucide-react-native/icons/receipt";
 import PencilLine from "lucide-react-native/icons/pencil-line";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Sparkles from "lucide-react-native/icons/sparkles";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
 import { useFinance } from "../context/FinanceContext";
 import { uploadBill } from "../lib/api";
-import { Screen, Header, Card, Button, FormError, Row } from "../components/ui";
-import { ScanArt } from "../components/Illustrations";
-import { colors, fonts } from "../theme";
+import {
+  Screen,
+  Header,
+  Card,
+  Button,
+  FormError,
+  Row,
+  PressableScale,
+  haptic,
+} from "../components/ui";
+import { colors, fonts, gradients, radius, shadows } from "../theme";
+
+const native = Platform.OS !== "web";
 
 // Always save the photo as a JPEG (phones can give HEIC/WEBP/PNG, which the
 // server's OCR can't read) and shrink it to 1600px wide for a faster upload.
@@ -50,14 +65,194 @@ function itemsNote(items = []) {
   return note;
 }
 
+const READING_STEPS = [
+  "Finding the total…",
+  "Reading the date…",
+  "Spotting the shop…",
+  "Listing the items…",
+  "Picking a category…",
+];
+
+// Four corner brackets, like a camera viewfinder.
+function Corners({ color = colors.green, size = 26, thickness = 3 }) {
+  const base = {
+    position: "absolute",
+    width: size,
+    height: size,
+    borderColor: color,
+  };
+  return (
+    <>
+      <View
+        style={[
+          base,
+          {
+            top: 0,
+            left: 0,
+            borderTopWidth: thickness,
+            borderLeftWidth: thickness,
+            borderTopLeftRadius: 10,
+          },
+        ]}
+      />
+      <View
+        style={[
+          base,
+          {
+            top: 0,
+            right: 0,
+            borderTopWidth: thickness,
+            borderRightWidth: thickness,
+            borderTopRightRadius: 10,
+          },
+        ]}
+      />
+      <View
+        style={[
+          base,
+          {
+            bottom: 0,
+            left: 0,
+            borderBottomWidth: thickness,
+            borderLeftWidth: thickness,
+            borderBottomLeftRadius: 10,
+          },
+        ]}
+      />
+      <View
+        style={[
+          base,
+          {
+            bottom: 0,
+            right: 0,
+            borderBottomWidth: thickness,
+            borderRightWidth: thickness,
+            borderBottomRightRadius: 10,
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+// Glowing line that sweeps up and down inside a frame of the given height.
+function ScanSweep({ height, speed = 1600 }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, {
+          toValue: 1,
+          duration: speed,
+          useNativeDriver: native,
+        }),
+        Animated.timing(v, {
+          toValue: 0,
+          duration: speed,
+          useNativeDriver: native,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v, speed]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.sweep,
+        {
+          transform: [
+            {
+              translateY: v.interpolate({
+                inputRange: [0, 1],
+                outputRange: [8, height - 10],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      <View style={styles.sweepGlow} />
+      <View style={styles.sweepLine} />
+    </Animated.View>
+  );
+}
+
+// Fake receipt drawn with views, shown inside the idle viewfinder.
+function ReceiptSketch() {
+  return (
+    <View style={styles.receipt}>
+      <View
+        style={[
+          styles.rLine,
+          {
+            width: "55%",
+            alignSelf: "center",
+            height: 7,
+            backgroundColor: "rgba(255,255,255,0.22)",
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.rLine,
+          { width: "35%", alignSelf: "center", marginBottom: 10 },
+        ]}
+      />
+      {[70, 52, 63, 45].map((w, i) => (
+        <View
+          key={i}
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            marginBottom: 7,
+          }}
+        >
+          <View style={[styles.rLine, { width: `${w}%` }]} />
+          <View style={[styles.rLine, { width: "16%" }]} />
+        </View>
+      ))}
+      <View style={styles.rDash} />
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <View
+          style={[
+            styles.rLine,
+            { width: "28%", backgroundColor: "rgba(255,255,255,0.22)" },
+          ]}
+        />
+        <Text style={styles.rTotal}>₹1,693</Text>
+      </View>
+    </View>
+  );
+}
+
 export default function ScanScreen({ navigation }) {
   const { categoryByName, categories } = useFinance();
-  const [selected, setSelected] = useState(null); // the photo the user picked, waiting to be scanned
+  const [selected, setSelected] = useState(null); // photo picked, waiting to be scanned
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
   const [error, setError] = useState("");
   const [needsSettings, setNeedsSettings] = useState(false);
 
-  // Step 1: take or choose a photo (no crop screen), then show it with a "Scan my bill" button.
+  // Rotate the "AI is reading" message while busy.
+  useEffect(() => {
+    if (!busy) return;
+    setStep(0);
+    const id = setInterval(
+      () => setStep((s) => (s + 1) % READING_STEPS.length),
+      1300,
+    );
+    return () => clearInterval(id);
+  }, [busy]);
+
+  // Step 1: take or choose a photo, then show it with a "Scan my bill" button.
   const pick = async (fromCamera) => {
     setError("");
     setNeedsSettings(false);
@@ -81,6 +276,7 @@ export default function ScanScreen({ navigation }) {
       ? await ImagePicker.launchCameraAsync(options)
       : await ImagePicker.launchImageLibraryAsync(options);
     if (result.canceled || !result.assets?.[0]) return;
+    haptic.success();
     setSelected(result.assets[0]);
   };
 
@@ -100,6 +296,7 @@ export default function ScanScreen({ navigation }) {
         bill.category && categoryByName[bill.category]
           ? bill.category
           : undefined;
+      haptic.success();
       navigation.navigate("TransactionForm", {
         prefill: {
           type: "expense",
@@ -131,90 +328,121 @@ export default function ScanScreen({ navigation }) {
   return (
     <Screen>
       <Header
-        eyebrow="SNAP & SAVE"
+        eyebrow="Snap and save"
         title="Scan a bill"
-        subtitle="Take a photo of any bill or receipt. PaisaFlow AI reads the total, date, shop and items for you."
+        subtitle="PaisaFlow AI reads the total, date, shop and items for you."
       />
 
-      {busy ? (
-        // Reading the bill
-        <Card style={{ alignItems: "center", gap: 14, paddingVertical: 26 }}>
-          <Image
-            source={{ uri: selected?.uri }}
-            style={styles.preview}
-            resizeMode="cover"
-          />
-          <Row>
-            <ActivityIndicator color={colors.green} />
-            <Text style={{ color: colors.text, fontWeight: "700" }}>
-              Reading your bill...
-            </Text>
-          </Row>
-          <Text style={[fonts.small, { textAlign: "center" }]}>
-            This usually takes a few seconds.
-          </Text>
-        </Card>
-      ) : selected ? (
-        // Photo picked: preview + "Scan my bill"
-        <Card style={{ alignItems: "center", gap: 14, paddingVertical: 22 }}>
-          <Image
-            source={{ uri: selected.uri }}
-            style={styles.bigPreview}
-            resizeMode="contain"
-          />
-          <Button
-            title="Scan my bill"
-            icon={ScanLine}
-            style={{ alignSelf: "stretch" }}
-            onPress={scan}
-          />
-          <Button
-            title="Choose another photo"
-            icon={RefreshCw}
-            variant="secondary"
-            style={{ alignSelf: "stretch" }}
-            onPress={() => setSelected(null)}
-          />
+      {selected ? (
+        // Photo picked (and maybe being read)
+        <Card style={{ gap: 16, padding: 14 }}>
+          <View style={styles.photoFrame}>
+            <Image
+              source={{ uri: selected.uri }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+            {busy ? <View style={styles.photoDim} /> : null}
+            <View style={styles.cornerPad}>
+              <Corners color={busy ? colors.gold : colors.green} />
+            </View>
+            {busy ? <ScanSweep height={PHOTO_H} speed={1300} /> : null}
+          </View>
+
+          {busy ? (
+            <View style={styles.readingBox}>
+              <Row gap={8} style={{ justifyContent: "center" }}>
+                <Sparkles size={16} color={colors.gold} />
+                <Text style={styles.readingTitle}>AI is reading your bill</Text>
+              </Row>
+              <Text style={styles.readingStep}>{READING_STEPS[step]}</Text>
+              <View style={styles.dots}>
+                {READING_STEPS.map((_, i) => (
+                  <View
+                    key={i}
+                    style={[
+                      styles.dotStep,
+                      i <= step && { backgroundColor: colors.gold, width: 14 },
+                    ]}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : (
+            <>
+              <Button title="Scan my bill" icon={ScanLine} onPress={scan} />
+              <Button
+                title="Choose another photo"
+                icon={RefreshCw}
+                variant="secondary"
+                onPress={() => setSelected(null)}
+              />
+            </>
+          )}
         </Card>
       ) : (
         // Nothing picked yet
         <>
-          <View style={{ alignItems: "center" }}>
-            <ScanArt width={220} height={170} />
+          <View style={[{ borderRadius: radius.xl + 4 }, shadows.glow]}>
+            <LinearGradient
+              colors={gradients.hero}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.hero}
+            >
+              <View pointerEvents="none" style={styles.orb} />
+              <Row style={{ justifyContent: "space-between" }}>
+                <View style={styles.aiChip}>
+                  <Sparkles size={12} color={colors.gold} />
+                  <Text style={styles.aiChipText}>AI POWERED</Text>
+                </View>
+                <Text style={styles.heroHint}>Takes ~5 seconds</Text>
+              </Row>
+
+              <View style={styles.viewfinder}>
+                <ReceiptSketch />
+                <Corners color={colors.greenSoft} />
+                <ScanSweep height={VIEW_H} />
+              </View>
+
+              <PressableScale
+                onPress={() => pick(true)}
+                scaleTo={0.95}
+                style={styles.shutterWrap}
+                accessibilityLabel="Take a photo"
+              >
+                <View style={styles.shutter}>
+                  <Camera size={28} color={colors.onGreen} strokeWidth={2.2} />
+                </View>
+              </PressableScale>
+              <Text style={styles.heroTitle}>Take a photo</Text>
+              <Text style={styles.heroSub}>
+                Point your camera at a paper bill
+              </Text>
+            </LinearGradient>
           </View>
-          <Pressable
-            style={({ pressed }) => [
-              styles.bigBtn,
-              pressed && { opacity: 0.85 },
-            ]}
-            onPress={() => pick(true)}
-          >
-            <View style={styles.bigIcon}>
-              <Camera size={30} color={colors.onGreen} />
-            </View>
-            <Text style={styles.bigTitle}>Take a photo</Text>
-            <Text style={styles.bigSub}>
-              Use your camera to scan a paper bill
-            </Text>
-          </Pressable>
 
           <Row gap={10}>
-            <Button
-              title="Choose from gallery"
-              icon={Images}
-              variant="secondary"
-              style={{ flex: 1 }}
-              onPress={() => pick(false)}
-            />
+            <PressableScale onPress={() => pick(false)} style={styles.tile}>
+              <View style={styles.tileIcon}>
+                <Images size={20} color={colors.green} />
+              </View>
+              <Text style={styles.tileTitle}>Gallery</Text>
+              <Text style={styles.tileSub}>Pick a saved bill</Text>
+            </PressableScale>
+            <PressableScale
+              onPress={() =>
+                navigation.navigate("TransactionForm", { type: "expense" })
+              }
+              style={styles.tile}
+            >
+              <View style={styles.tileIcon}>
+                <PencilLine size={20} color={colors.textSoft} />
+              </View>
+              <Text style={styles.tileTitle}>Manual</Text>
+              <Text style={styles.tileSub}>Type it yourself</Text>
+            </PressableScale>
           </Row>
-          <Button
-            title="Enter manually instead"
-            icon={PencilLine}
-            variant="ghost"
-            onPress={() =>
-              navigation.navigate("TransactionForm", { type: "expense" })
-            }
-          />
         </>
       )}
 
@@ -228,59 +456,220 @@ export default function ScanScreen({ navigation }) {
       ) : null}
 
       <Card>
-        <Row style={{ marginBottom: 12 }}>
-          <ScanLine size={18} color={colors.greenSoft} />
-          <Text style={fonts.h3}>Tips for a good scan</Text>
-        </Row>
+        <Text style={[fonts.h3, { marginBottom: 12 }]}>
+          Tips for a good scan
+        </Text>
         {[
-          [Sun, "Use good light, no shadows on the bill"],
-          [Crop, "Keep just the bill in the photo so the total is clear"],
-          [Receipt, "Flatten crumpled bills and keep the text straight"],
-        ].map(([Icon, text]) => (
-          <Row key={text} style={{ paddingVertical: 7 }}>
-            <Icon size={16} color={colors.muted} />
-            <Text style={[fonts.small, { flex: 1 }]}>{text}</Text>
+          [Sun, "Good light", "No shadows across the bill"],
+          [Crop, "Fill the frame", "Keep just the bill so the total is clear"],
+          [Receipt, "Flat and straight", "Smooth out crumpled bills"],
+        ].map(([Icon, title, text]) => (
+          <Row key={title} gap={12} style={{ paddingVertical: 8 }}>
+            <View style={styles.tipIcon}>
+              <Icon size={16} color={colors.green} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.tipTitle}>{title}</Text>
+              <Text style={fonts.small}>{text}</Text>
+            </View>
           </Row>
         ))}
-        <Text style={[fonts.tiny, { marginTop: 8, lineHeight: 17 }]}>
-          You'll always see the details before anything is saved.
-        </Text>
+        <Row gap={8} style={styles.safeNote}>
+          <ShieldCheck size={15} color={colors.greenSoft} />
+          <Text style={[fonts.tiny, { flex: 1, lineHeight: 16 }]}>
+            You'll always check the details before anything is saved.
+          </Text>
+        </Row>
       </Card>
     </Screen>
   );
 }
 
+const PHOTO_H = 360;
+const VIEW_H = 190;
+
 const styles = StyleSheet.create({
-  bigBtn: {
-    backgroundColor: colors.greenDeep,
-    borderColor: "#285c4b",
+  hero: {
+    borderRadius: radius.xl + 4,
+    padding: 18,
+    paddingBottom: 22,
+    overflow: "hidden",
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 26,
-    alignItems: "center",
-    gap: 8,
+    borderColor: colors.greenBorder,
+    alignItems: "stretch",
   },
-  bigIcon: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
+  orb: {
+    position: "absolute",
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: "rgba(255,255,255,0.04)",
+    right: -100,
+    top: -110,
+  },
+  aiChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(0,0,0,0.28)",
+    borderColor: colors.goldBorder,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  aiChipText: {
+    color: colors.gold,
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 1.4,
+  },
+  heroHint: { color: colors.cardText, fontSize: 11 },
+
+  viewfinder: {
+    height: VIEW_H,
+    marginTop: 16,
+    marginHorizontal: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  receipt: {
+    width: "70%",
+    backgroundColor: "rgba(0,0,0,0.25)",
+    borderRadius: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+  },
+  rLine: {
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    marginBottom: 6,
+  },
+  rDash: {
+    borderTopWidth: 1,
+    borderStyle: "dashed",
+    borderColor: "rgba(255,255,255,0.18)",
+    marginVertical: 8,
+  },
+  rTotal: {
+    color: colors.goldSoft,
+    fontSize: 14,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+
+  sweep: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    alignItems: "stretch",
+  },
+  sweepGlow: {
+    height: 14,
+    marginBottom: -8,
+    backgroundColor: "rgba(47,211,154,0.18)",
+    borderRadius: 7,
+  },
+  sweepLine: { height: 2, backgroundColor: colors.greenSoft, borderRadius: 1 },
+
+  shutterWrap: {
+    alignSelf: "center",
+    marginTop: 18,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    borderWidth: 2,
+    borderColor: "rgba(159,216,194,0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shutter: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: colors.green,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroTitle: {
+    color: colors.text,
+    fontSize: 18,
+    fontWeight: "600",
+    textAlign: "center",
+    marginTop: 12,
+  },
+  heroSub: {
+    color: colors.cardText,
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 3,
+  },
+
+  tile: {
+    flex: 1,
+    backgroundColor: colors.panel,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: 14,
+    gap: 4,
+  },
+  tileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: colors.panelHigh,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 6,
   },
-  bigTitle: { color: colors.text, fontSize: 18, fontWeight: "800" },
-  bigSub: { color: "#91b5a7", fontSize: 13 },
-  preview: {
-    width: 150,
-    height: 200,
-    borderRadius: 10,
+  tileTitle: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  tileSub: { color: colors.muted, fontSize: 12 },
+
+  photoFrame: {
+    height: PHOTO_H,
+    borderRadius: radius.lg,
+    overflow: "hidden",
     backgroundColor: colors.surface,
   },
-  bigPreview: {
-    width: "100%",
-    height: 340,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
+  photoDim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(6,9,13,0.35)",
+  },
+  cornerPad: { ...StyleSheet.absoluteFillObject, margin: 12 },
+
+  readingBox: { alignItems: "center", gap: 6, paddingVertical: 6 },
+  readingTitle: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  readingStep: { color: colors.goldSoft, fontSize: 13 },
+  dots: { flexDirection: "row", gap: 5, marginTop: 6 },
+  dotStep: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.borderStrong,
+  },
+
+  tipIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: colors.greenBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tipTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: "500",
+    marginBottom: 1,
+  },
+  safeNote: {
+    marginTop: 10,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
 });
