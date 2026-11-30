@@ -9,13 +9,13 @@ Amounts are shown in ₹ with Indian number formatting.
 API: [paisaflow-backend](https://github.com/Pranesh2706/paisaflow-backend) (Node.js, Express, PostgreSQL, Google Gemini)
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" width="200" alt="Home: balance, quick actions, AI insight, monthly spending" />
+  <img src="docs/screenshots/home.jpg" width="180" alt="Home: balance, quick actions, AI insight, monthly spending" />
   &nbsp;
-  <img src="docs/screenshots/scan.jpg" width="200" alt="Scan a bill with the camera" />
+  <img src="docs/screenshots/scan.jpg" width="180" alt="Scan a bill with the camera" />
   &nbsp;
-  <img src="docs/screenshots/ai.jpg" width="200" alt="PaisaFlow AI: suggested questions in English and Tamil" />
+  <img src="docs/screenshots/ai.jpg" width="180" alt="PaisaFlow AI: suggested questions in English and Tamil" />
   &nbsp;
-  <img src="docs/screenshots/ai-chat.jpg" width="200" alt="AI chat answering how much was spent this month" />
+  <img src="docs/screenshots/ai-chat.jpg" width="180" alt="AI chat answering how much was spent this month" />
 </p>
 <p align="center"><sub>Home · Scan a bill · PaisaFlow AI · AI chat</sub></p>
 
@@ -65,11 +65,11 @@ Scan the QR code with Expo Go (Android) or the Camera app (iOS).
 
 **Which API does it use?** This is worked out automatically in `src/config.js`:
 
-| How you run it | API used |
-|---|---|
+| How you run it                                      | API used                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------- |
 | `npm start` with the backend running on your laptop | `http://<your-laptop-IP>:5000/api`, detected automatically |
-| `npm start` with a tunnel, or no local backend | The live Railway API |
-| EAS builds | The address set in `eas.json` |
+| `npm start` with a tunnel, or no local backend      | The live Railway API                                       |
+| EAS builds                                          | The address set in `eas.json`                              |
 
 To force a specific address, copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_API_URL`.
 
@@ -79,22 +79,22 @@ To run the backend on your laptop, see [paisaflow-backend](https://github.com/Pr
 
 Builds use [EAS](https://docs.expo.dev/build/introduction/):
 
-| Command | What you get |
-|---|---|
-| `npm run build:preview` | Android APK to install and share for testing |
-| `npm run build:prod` | Android App Bundle for the Play Store |
-| `npm run build:ios:preview` | iOS build for testing |
-| `npm run build:ios:prod` | iOS build for the App Store |
-| `npm run build:dev` | Development build (for native modules that Expo Go doesn't include) |
+| Command                     | What you get                                                        |
+| --------------------------- | ------------------------------------------------------------------- |
+| `npm run build:preview`     | Android APK to install and share for testing                        |
+| `npm run build:prod`        | Android App Bundle for the Play Store                               |
+| `npm run build:ios:preview` | iOS build for testing                                               |
+| `npm run build:ios:prod`    | iOS build for the App Store                                         |
+| `npm run build:dev`         | Development build (for native modules that Expo Go doesn't include) |
 
 ## Permissions
 
-| Permission | Why |
-|---|---|
-| Camera | Scanning bills |
-| Photos | Picking a bill photo from the gallery |
-| Face ID / fingerprint | App lock |
-| Notifications | Budget alerts and recurring payment reminders (all on the phone, nothing sent from a server) |
+| Permission            | Why                                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| Camera                | Scanning bills                                                                               |
+| Photos                | Picking a bill photo from the gallery                                                        |
+| Face ID / fingerprint | App lock                                                                                     |
+| Notifications         | Budget alerts and recurring payment reminders (all on the phone, nothing sent from a server) |
 
 The microphone permission is explicitly blocked.
 
