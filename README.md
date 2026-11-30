@@ -8,18 +8,21 @@ Amounts are shown in ₹ with Indian number formatting.
 **Stack:** React Native 0.88 · Expo SDK 58 · React Navigation ·
 API: [paisaflow-backend](https://github.com/Pranesh2706/paisaflow-backend) (Node.js, Express, PostgreSQL, Google Gemini)
 
-<!-- Add screenshots here, for example:
-<p>
-  <img src="docs/home.png" width="220" />
-  <img src="docs/scan.png" width="220" />
-  <img src="docs/ai-chat.png" width="220" />
+<p align="center">
+  <img src="docs/screenshots/home.jpg" width="200" alt="Home: balance, quick actions, AI insight, monthly spending" />
+  &nbsp;
+  <img src="docs/screenshots/scan.jpg" width="200" alt="Scan a bill with the camera" />
+  &nbsp;
+  <img src="docs/screenshots/ai.jpg" width="200" alt="PaisaFlow AI: suggested questions in English and Tamil" />
+  &nbsp;
+  <img src="docs/screenshots/ai-chat.jpg" width="200" alt="AI chat answering how much was spent this month" />
 </p>
--->
+<p align="center"><sub>Home · Scan a bill · PaisaFlow AI · AI chat</sub></p>
 
 ## Features
 
 - 📷 **Bill scanning:** take a photo or pick one from the gallery. AI reads the amount, date, shop and items and suggests a category. If AI is busy, it falls back to on-server OCR.
-- 🤖 **PaisaFlow AI:** insights about your spending, plus a chat where you can ask things like "How much did I spend on food this month?"
+- 🤖 **PaisaFlow AI:** insights about your spending, plus a chat where you can ask things like "How much did I spend on food this month?", in English or Tamil ("Indha maasam food-ku evlo selavu?")
 - 💰 **Transactions:** add, edit, delete, search and filter income and expenses
 - 📊 **Analytics:** monthly trends and category breakdowns
 - 🎯 **Budgets:** monthly limit per category, with a notification at 80% and when you go over
@@ -36,6 +39,7 @@ API: [paisaflow-backend](https://github.com/Pranesh2706/paisaflow-backend) (Node
 ├── app.json               Expo config: name, icons, permissions, plugins
 ├── eas.json               Build profiles (development, preview, production)
 ├── assets/                App icon, splash screen
+├── docs/screenshots/      Screenshots used in this README
 ├── backend/               Link to the paisaflow-backend repo (git submodule)
 └── src/
     ├── screens/           One file per screen (Home, Scan, AI Chat, Budgets, …)

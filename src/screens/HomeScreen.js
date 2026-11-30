@@ -456,10 +456,10 @@ export default function HomeScreen({ navigation }) {
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              <Text style={styles.heroSymbol}>
-                {bal.sign}
-                {bal.symbol}
-              </Text>
+              {/* Sign and ₹ get their own spacing: the big number's tight
+                  letterSpacing made "-₹" overlap on negative balances. */}
+              {bal.sign ? <Text style={styles.heroSign}>−</Text> : null}
+              <Text style={styles.heroSymbol}>{bal.symbol}</Text>
               {bal.digits}
             </Text>
 
@@ -790,7 +790,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontVariant: ["tabular-nums"],
   },
-  heroSymbol: { fontSize: 26, color: colors.cardText, fontWeight: "300" },
+  heroSymbol: { fontSize: 26, color: colors.cardText, fontWeight: "300", letterSpacing: 1 },
+  heroSign: { fontSize: 30, color: colors.cardText, fontWeight: "300", letterSpacing: 4 },
   pill: {
     alignSelf: "flex-start",
     backgroundColor: "rgba(47,211,154,0.16)",
