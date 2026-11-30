@@ -24,6 +24,7 @@ import {
   haptic,
 } from "../components/ui";
 import { totals } from "../lib/stats";
+import { utf8Length } from "../lib/format";
 import { colors, fonts, gradients, radius, shadows } from "../theme";
 
 const initials = (name = "") =>
@@ -83,8 +84,13 @@ export default function ProfileScreen() {
 
   const savePassword = async () => {
     if (!pw.current) return setPwError("Enter your current password.");
-    if (pw.next.length < 6)
-      return setPwError("New password must be at least 6 characters.");
+    // Same rule as the server: 8+ characters, max 72 bytes (bcrypt's limit).
+    if (pw.next.length < 8)
+      return setPwError("New password must be at least 8 characters.");
+    if (utf8Length(pw.next) > 72)
+      return setPwError("New password is too long (max 72 characters).");
+    if (pw.next === pw.current)
+      return setPwError("New password must be different from the current one.");
     if (pw.next !== pw.confirm) return setPwError("New passwords don't match.");
     setPwSaving(true);
     setPwError("");
@@ -245,7 +251,7 @@ export default function ProfileScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={fonts.h3}>Change password</Text>
-            <Text style={fonts.tiny}>At least 6 characters</Text>
+            <Text style={fonts.tiny}>8 to 72 characters</Text>
           </View>
           <ChevronDown
             size={18}

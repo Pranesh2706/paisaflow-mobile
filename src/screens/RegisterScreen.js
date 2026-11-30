@@ -17,6 +17,7 @@ import Target from "lucide-react-native/icons/target";
 import Eye from "lucide-react-native/icons/eye";
 import EyeOff from "lucide-react-native/icons/eye-off";
 import { useAuth } from "../context/AuthContext";
+import { utf8Length } from "../lib/format";
 import {
   Button,
   Input,
@@ -37,7 +38,7 @@ const PERKS = [
 function strength(pw) {
   if (!pw) return 0;
   let s = 0;
-  if (pw.length >= 6) s++;
+  if (pw.length >= 8) s++;
   if (pw.length >= 10) s++;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) s++;
   if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) s++;
@@ -70,7 +71,9 @@ export default function RegisterScreen({ navigation }) {
     if (!form.name.trim()) errs.name = "Enter your name.";
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim()))
       errs.email = "Enter a valid email.";
-    if (form.password.length < 6) errs.password = "At least 6 characters.";
+    // Same rule as the server: 8+ characters, max 72 bytes (bcrypt's limit).
+    if (form.password.length < 8) errs.password = "At least 8 characters.";
+    else if (utf8Length(form.password) > 72) errs.password = "Too long (max 72 characters).";
     if (form.confirm !== form.password) errs.confirm = "Passwords don't match.";
     setFieldErrors(errs);
     if (Object.keys(errs).length) return haptic.warn();
@@ -159,7 +162,7 @@ export default function RegisterScreen({ navigation }) {
                   label="Password"
                   value={form.password}
                   onChangeText={set("password")}
-                  placeholder="At least 6 characters"
+                  placeholder="At least 8 characters"
                   secureTextEntry={!show}
                   autoComplete="new-password"
                   textContentType="newPassword"

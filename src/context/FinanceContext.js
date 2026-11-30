@@ -10,7 +10,7 @@ import {
 import { AppState } from "react-native";
 import { useNetworkState } from "expo-network";
 import { useAuth } from "./AuthContext";
-import { api, isOfflineError } from "../lib/api";
+import { api, isOfflineError, saveToken } from "../lib/api";
 import {
   readCache,
   writeCache,
@@ -377,14 +377,16 @@ export function FinanceProvider({ children }) {
     setData((d) => ({ ...d, settings: { ...DEFAULT_SETTINGS, ...saved } }));
   }, []);
 
-  const changePassword = useCallback(
-    (currentPassword, newPassword) =>
-      api("/finance/password", {
-        method: "PUT",
-        body: { currentPassword, newPassword },
-      }),
-    [],
-  );
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const res = await api("/finance/password", {
+      method: "PUT",
+      body: { currentPassword, newPassword },
+    });
+    // The server logs out every other device and sends this phone a new token.
+    // Save it, or the next request would log this phone out too.
+    if (res?.token) await saveToken(res.token);
+    return res;
+  }, []);
 
   const resetAll = useCallback(async () => {
     await api("/finance/reset", { method: "DELETE" });

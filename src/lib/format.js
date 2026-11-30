@@ -99,3 +99,12 @@ export function daysUntil(iso) {
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+// Bytes in UTF-8 (Tamil/Hindi letters and emoji take 3-4 bytes each).
+export function utf8Length(s) {
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}

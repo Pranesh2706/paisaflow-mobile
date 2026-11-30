@@ -52,6 +52,13 @@ export async function saveSession(newToken, user) {
 
 export const saveUser = (user) => store.set(USER_KEY, JSON.stringify(user));
 
+// Replaces only the token (e.g. after a password change the server logs out
+// other devices and sends this phone a fresh token).
+export async function saveToken(newToken) {
+  token = newToken;
+  await store.set(TOKEN_KEY, newToken);
+}
+
 export async function clearSession() {
   token = null;
   await store.del(TOKEN_KEY);
